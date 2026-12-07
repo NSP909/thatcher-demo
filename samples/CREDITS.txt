@@ -1,0 +1,6 @@
+Example photos, from Wikimedia Commons:
+- thatcher.jpg: "Margaret Thatcher (1983)" by Rob Bogaerts / Anefo, CC0
+- mona-lisa.jpg: "Mona Lisa headcrop", Leonardo da Vinci, public domain
+- rhesus-macaque.jpg: "Rhesus macaque closeup" by Adhish dulal, CC BY-SA 4.0
+- crested-macaque.jpg: "Macaca nigra self-portrait", public domain
+- chimpanzee.jpg: "Chimpanzee-Head" by Thomas Lersch, CC BY-SA 3.0

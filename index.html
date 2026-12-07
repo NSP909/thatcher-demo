@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Demo</title>
+<style>
+  /* Layout idea: a vision-lab stimulus screen. Flat grey-green field, two framed stimuli,
+     an instrument-style control strip. One signal colour, used only for "on" states. */
+  :root {
+    --field: #909d96;        /* neutral stimulus field */
+    --field-hi: #a2aea7;     /* raised surfaces */
+    --ink: #121715;
+    --ink-soft: #37413c;
+    --rule: rgba(18, 23, 21, .42);
+    --signal: #c8321a;       /* active toggles and focus only */
+    --display: "Avenir Next Condensed", "Avenir Next", "Helvetica Neue", "Arial Narrow", Arial, sans-serif;
+    --body: "Avenir Next", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--field); color: var(--ink);
+    font: 500 18px/1.4 var(--body);
+    display: flex; flex-direction: column;
+    padding: 18px clamp(16px, 3vw, 40px) 16px; gap: 14px;
+  }
+
+  header {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 24px;
+    border-bottom: 1px solid var(--rule); padding-bottom: 10px;
+  }
+  h1 {
+    margin: 0; font: 600 clamp(24px, 2.5vw, 36px)/1 var(--display);
+    letter-spacing: .16em; text-transform: uppercase; white-space: nowrap;
+  }
+  #prompt {
+    margin: 0; text-align: right; color: var(--ink-soft);
+    font: 500 clamp(18px, 1.9vw, 27px)/1.3 var(--body); min-height: 1.3em;
+  }
+
+  #stage {
+    flex: 1; min-height: 0; container-type: size; --gap: clamp(14px, 2.4vw, 36px); --cap: 34px;
+    display: flex; justify-content: center; align-items: center; gap: var(--gap);
+  }
+  figure { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+  .frame {
+    width: min(calc(100cqh - var(--cap)), calc((100cqw - var(--gap)) / 2)); aspect-ratio: 1; flex: none;
+    overflow: hidden; background: var(--ink);
+    border: 1px solid var(--ink); border-radius: 2px;
+  }
+  canvas {
+    width: 100%; height: 100%; display: block;
+    transform: rotate(var(--angle, 180deg));
+    transition: transform 1.1s cubic-bezier(.6, 0, .3, 1);
+  }
+  body.dragging canvas { transition: none; }
+  figcaption {
+    font: 500 clamp(15px, 1.4vw, 20px)/1 var(--mono); letter-spacing: .1em; text-transform: uppercase;
+    display: flex; gap: 10px; align-items: center; height: 24px;
+  }
+  figcaption .k { font-weight: 700; }
+  figcaption .what { display: none; color: var(--ink-soft); }
+  figcaption .what::before { content: "/ "; opacity: .6; }
+  body.labels figcaption .what { display: inline; }
+
+  #controls, #examples {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+  }
+  #controls { border-top: 1px solid var(--rule); padding-top: 14px; }
+  #examples .spacer { flex: 1; order: 98; }
+  #examples #labels { order: 99; padding: 11px 15px; font-size: 17px; }
+
+  button, label.chk {
+    font: 500 17px/1 var(--body); color: var(--ink); background: transparent;
+    border: 1px solid var(--rule); border-radius: 3px; padding: 11px 15px;
+    cursor: pointer; user-select: none;
+    display: inline-flex; align-items: center; gap: 9px;
+    transition: background .12s, color .12s, border-color .12s;
+  }
+  button:hover, label.chk:hover { background: var(--field-hi); border-color: var(--ink); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+  button.primary { background: var(--ink); color: #eef1ee; border-color: var(--ink); font-weight: 600; }
+  button.primary:hover { background: #000; }
+  button[aria-pressed="true"] { background: var(--signal); border-color: var(--signal); color: #fff; }
+  kbd {
+    font: 500 13px/1 var(--mono); padding: 3px 6px; border-radius: 2px;
+    border: 1px solid currentColor; opacity: .62;
+  }
+  .slider {
+    display: inline-flex; align-items: center; gap: 10px; padding: 0 6px;
+    font: 500 14px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft);
+  }
+  .slider input { width: clamp(120px, 18vw, 260px); accent-color: var(--ink); }
+  .slider output { width: 4ch; text-align: right; color: var(--ink); font-size: 17px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+  input[type=checkbox] { accent-color: var(--ink); width: 18px; height: 18px; margin: 0; }
+
+  #examples .lead {
+    font: 500 14px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-soft); margin-right: 6px;
+  }
+  #examples button { padding: 3px 14px 3px 3px; gap: 10px; font-size: 16px; }
+  #examples img { width: 42px; height: 42px; border-radius: 1px; object-fit: cover; object-position: 50% 30%; display: block; }
+
+  #overlay {
+    position: fixed; inset: 0; background: rgba(144, 157, 150, .97);
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+    gap: 14px; padding: 24px clamp(24px, 12vw, 200px); z-index: 10;
+  }
+  #overlay p { margin: 0; max-width: 48ch; color: var(--ink-soft); }
+  #overlay .big { color: var(--ink); font: 600 24px/1.2 var(--display); letter-spacing: .08em; text-transform: uppercase; }
+  #overlay .row { display: flex; gap: 10px; }
+  body.dropping .frame { border-color: var(--signal); outline: 2px solid var(--signal); }
+  video { display: none; }
+
+  @media (max-width: 720px) {
+    header { flex-direction: column; align-items: flex-start; gap: 6px; }
+    #prompt { text-align: left; }
+    #examples .spacer { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { canvas { transition: none; } }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Live Demo</h1>
+    <p id="prompt"></p>
+  </header>
+
+  <main id="stage">
+    <figure>
+      <div class="frame"><canvas id="orig" width="720" height="720"></canvas></div>
+      <figcaption><span class="k">A</span><span class="what">Original</span></figcaption>
+    </figure>
+    <figure>
+      <div class="frame"><canvas id="thatch" width="720" height="720"></canvas></div>
+      <figcaption><span class="k">B</span><span class="what">Eyes and mouth flipped</span></figcaption>
+    </figure>
+  </main>
+
+  <div id="controls">
+    <button class="primary" id="flip">Flip the faces <kbd>Space</kbd></button>
+    <span class="slider">
+      Rotation
+      <input type="range" id="angle" min="0" max="180" step="1" value="180" aria-label="Rotation in degrees">
+      <output id="angleOut">180°</output>
+    </span>
+    <label class="chk"><input type="checkbox" id="eyes" checked> Eyes</label>
+    <label class="chk"><input type="checkbox" id="mouth" checked> Mouth</label>
+    <button id="freeze" aria-pressed="false">Freeze <kbd>F</kbd></button>
+    <button id="pick">Use a photo <kbd>P</kbd></button>
+    <button id="toCamera" hidden>Back to camera</button>
+  </div>
+
+  <div id="examples">
+    <span class="lead">Examples</span>
+    <span class="spacer"></span>
+    <button id="labels" aria-pressed="false">Show labels <kbd>L</kbd></button>
+  </div>
+  <div id="overlay">
+    <p class="big" id="ovTitle">Loading face tracker…</p>
+    <p id="ovText">Allow camera access when your browser asks. Video never leaves this computer.</p>
+    <div class="row">
+      <button class="primary" id="retry" hidden>Try again</button>
+      <button id="pick2" hidden>Use a photo instead</button>
+    </div>
+  </div>
+
+  <input type="file" id="file" accept="image/*" hidden>
+  <video id="video" playsinline muted></video>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from './vendor/vision_bundle.mjs';
+
+const $ = id => document.getElementById(id);
+const video = $('video');
+const orig = $('orig'), thatch = $('thatch');
+const octx = orig.getContext('2d'), tctx = thatch.getContext('2d');
+const S = orig.width;
+
+// Scratch canvas used to build each rotated, soft-edged patch.
+const patch = document.createElement('canvas');
+const pctx = patch.getContext('2d');
+
+// MediaPipe face-mesh landmark indices: [corner, corner, top, bottom]
+const FEATURES = [
+  { kind: 'eyes',  idx: [33, 133, 159, 145], rx: 0.74, ry: 0.44 },
+  { kind: 'eyes',  idx: [362, 263, 386, 374], rx: 0.74, ry: 0.44 },
+  { kind: 'mouth', idx: [61, 291, 0, 17],    rx: 0.70, ry: 0.32 },
+];
+
+let landmarker = null;
+let frozen = false;
+let mode = 'camera';     // 'camera' or 'photo'
+let photo = null;        // ImageBitmap of the chosen photo
+let crop = null;         // square region of the photo being shown
+let cameraOn = false;
+let manual = null;       // preset regions for a bundled example; replaces auto-detection when set
+let notice = '';
+
+// Bundled examples. Primates carry hand-placed marks ([x, y] in image pixels: eye, eye, mouth)
+// because the face tracker is trained on human faces.
+const SAMPLES = [
+  { file: 'thatcher.jpg',        label: 'Margaret Thatcher' },
+  { file: 'mona-lisa.jpg',       label: 'Mona Lisa' },
+  { file: 'rhesus-macaque.jpg',  label: 'Rhesus macaque',  marks: [[350, 265], [512, 262], [432, 490]] },
+  { file: 'crested-macaque.jpg', label: 'Crested macaque', marks: [[505, 365], [665, 440], [460, 690]], mouth: 1.65 },
+  { file: 'chimpanzee.jpg',      label: 'Chimpanzee',      marks: [[470, 358], [628, 365], [575, 597]], mouth: 1.4 },
+];
+let regions = [];        // smoothed regions for the current frame
+let lastFaceAt = 0;
+let angle = 180;
+
+/* ---------- geometry ---------- */
+
+function measure(face) {
+  return FEATURES.map(f => {
+    const [a, b, t, d] = f.idx.map(i => ({ x: face[i].x * S, y: face[i].y * S }));
+    const w = Math.hypot(b.x - a.x, b.y - a.y);
+    const h = Math.hypot(d.x - t.x, d.y - t.y);
+    return {
+      kind: f.kind,
+      x: (a.x + b.x + t.x + d.x) / 4,
+      y: (a.y + b.y + t.y + d.y) / 4,
+      rx: w * f.rx,
+      // An open mouth is taller than the default ellipse, so grow with it.
+      ry: Math.max(w * f.ry, f.kind === 'mouth' ? h * 0.72 : 0),
+      rot: Math.atan2(b.y - a.y, b.x - a.x),
+    };
+  });
+}
+
+function smooth(prev, next, k = 0.55) {
+  if (!prev || prev.length !== next.length) return next;
+  return next.map((n, i) => {
+    const p = prev[i];
+    // If the face jumped, snap instead of gliding.
+    if (Math.hypot(n.x - p.x, n.y - p.y) > n.rx) return n;
+    const mix = key => p[key] + (n[key] - p[key]) * k;
+    return { kind: n.kind, x: mix('x'), y: mix('y'), rx: mix('rx'), ry: mix('ry'), rot: mix('rot') };
+  });
+}
+
+/* ---------- drawing ---------- */
+
+function drawCamera() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const side = Math.min(vw, vh);
+  octx.setTransform(-1, 0, 0, 1, S, 0);                       // mirror, like a selfie
+  octx.drawImage(video, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, S, S);
+  octx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+function drawPhoto() {
+  octx.fillStyle = '#000';
+  octx.fillRect(0, 0, S, S);
+  // Draw only the part of the crop square that overlaps the photo.
+  const x0 = Math.max(crop.x, 0), y0 = Math.max(crop.y, 0);
+  const x1 = Math.min(crop.x + crop.s, photo.width), y1 = Math.min(crop.y + crop.s, photo.height);
+  const k = S / crop.s;
+  octx.drawImage(photo, x0, y0, x1 - x0, y1 - y0, (x0 - crop.x) * k, (y0 - crop.y) * k, (x1 - x0) * k, (y1 - y0) * k);
+}
+
+// Keep the square view inside the photo so no empty bars show.
+function fitCrop(cx, cy, s) {
+  s = Math.min(s, photo.width, photo.height);
+  const clamp = (v, max) => Math.min(Math.max(v, 0), max);
+  return { x: clamp(cx - s / 2, photo.width - s), y: clamp(cy - s / 2, photo.height - s), s };
+}
+
+// Once faces are found in a photo, zoom the view in on them.
+function zoomToFaces(faces) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const face of faces) for (const p of face) {
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+  }
+  const toPhoto = v => v * crop.s;
+  const cx = crop.x + toPhoto((minX + maxX) / 2), cy = crop.y + toPhoto((minY + maxY) / 2);
+  const s = Math.min(crop.s, Math.max(toPhoto(maxX - minX) * 1.5, toPhoto(maxY - minY) * 1.9));
+  crop = fitCrop(cx, cy - s * 0.02, s);
+  regions = [];
+}
+
+// Rotate one feature 180° in place and blend its edge into the face.
+function thatcherize(r) {
+  const size = Math.ceil(Math.max(r.rx, r.ry) * 2) + 2;
+  const half = size / 2;
+  if (patch.width !== size) { patch.width = size; patch.height = size; }
+
+  pctx.globalCompositeOperation = 'source-over';
+  pctx.setTransform(1, 0, 0, 1, 0, 0);
+  pctx.clearRect(0, 0, size, size);
+  pctx.setTransform(-1, 0, 0, -1, half, half);                // 180° about the centre
+  pctx.drawImage(orig, r.x - half, r.y - half, size, size, -half, -half, size, size);
+
+  // Keep only a feathered ellipse aligned with the head tilt.
+  pctx.globalCompositeOperation = 'destination-in';
+  pctx.setTransform(1, 0, 0, 1, half, half);
+  pctx.rotate(r.rot);
+  pctx.scale(r.rx, r.ry);
+  const g = pctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  g.addColorStop(0, '#000'); g.addColorStop(0.58, '#000'); g.addColorStop(1, 'transparent');
+  pctx.fillStyle = g;
+  pctx.fillRect(-50, -50, 100, 100);
+
+  tctx.drawImage(patch, r.x - half, r.y - half);
+}
+
+function compose() {
+  tctx.drawImage(orig, 0, 0);
+  const eyes = $('eyes').checked, mouth = $('mouth').checked;
+  for (const face of regions)
+    for (const r of face)
+      if (r.kind === 'eyes' ? eyes : mouth) thatcherize(r);
+}
+
+function tick() {
+  const live = mode === 'photo' ? !!photo : cameraOn && video.readyState >= 2;
+  if (!frozen && live) {
+    if (mode === 'photo') drawPhoto(); else drawCamera();
+    if (mode === 'photo' && manual) {
+      regions = [manual];
+      compose();
+      updatePrompt();
+      return requestAnimationFrame(tick);
+    }
+    const now = performance.now();
+    const faces = landmarker.detectForVideo(orig, now).faceLandmarks;
+    if (faces.length) lastFaceAt = now;
+    const found = faces.map(measure);
+    regions = found.map((f, i) => smooth(regions[i], f));
+  }
+  compose();
+  updatePrompt();
+  requestAnimationFrame(tick);
+}
+
+/* ---------- controls ---------- */
+
+function setAngle(a, animate) {
+  angle = a;
+  document.body.classList.toggle('dragging', !animate);
+  document.documentElement.style.setProperty('--angle', a + 'deg');
+  $('angle').value = a;
+  $('angleOut').textContent = Math.round(a) + '°';
+}
+
+function updatePrompt() {
+  let msg;
+  if (notice) msg = notice;
+  else if (mode === 'photo' && !manual && performance.now() - lastFaceAt > 1200)
+    msg = 'No face found in this photo. Try one where the face is larger and upright.';
+  else if (mode === 'camera' && !frozen && performance.now() - lastFaceAt > 1200)
+    msg = 'No face found. Look at the camera.';
+  else if (angle > 135) msg = 'Two upside-down faces. Notice anything odd?';
+  else if (angle < 45) msg = 'And now?';
+  else msg = 'Keep watching…';
+  if (frozen) msg += ' (frozen)';
+  if ($('prompt').textContent !== msg) $('prompt').textContent = msg;
+}
+
+function toggleFlip() { setAngle(angle > 90 ? 0 : 180, true); }
+function toggleFreeze() {
+  frozen = !frozen;
+  $('freeze').setAttribute('aria-pressed', frozen);
+}
+function clearManual() {
+  manual = null;
+  regions = [];
+  lastFaceAt = performance.now();
+}
+
+// Regions for a bundled example from its eye, eye and mouth points (canvas pixels).
+// Sizes are proportional to the distance between the eyes.
+function presetRegions([a, b, m], mouthScale = 1) {
+  const d = Math.hypot(b.x - a.x, b.y - a.y);
+  const rot = Math.atan2(b.y - a.y, b.x - a.x);
+  return [
+    { kind: 'eyes',  x: a.x, y: a.y, rx: d * 0.34, ry: d * 0.24, rot },
+    { kind: 'eyes',  x: b.x, y: b.y, rx: d * 0.34, ry: d * 0.24, rot },
+    { kind: 'mouth', x: m.x, y: m.y, rx: d * 0.58 * mouthScale, ry: d * 0.25 * mouthScale, rot },
+  ];
+}
+
+function toggleLabels() {
+  const on = document.body.classList.toggle('labels');
+  $('labels').setAttribute('aria-pressed', on);
+}
+
+// Look for faces across the whole photo, then frame them. Runs before the photo is shown.
+function framePhoto() {
+  const s = Math.max(photo.width, photo.height);
+  crop = { x: (photo.width - s) / 2, y: (photo.height - s) / 2, s };     // whole photo, for detection only
+  let faces = [];
+  for (let i = 0; i < 3 && !faces.length; i++) {
+    drawPhoto();
+    faces = landmarker.detectForVideo(orig, performance.now() + i).faceLandmarks;
+  }
+  if (faces.length) zoomToFaces(faces);
+  else crop = fitCrop(photo.width / 2, photo.height * 0.4, s);           // no face: fill the frame anyway
+}
+
+async function usePhoto(file, preset) {
+  if (!file || !landmarker) return;
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    notice = 'Could not read that image. Try a JPG or PNG.';
+    setTimeout(() => notice = '', 4000);
+    return;
+  }
+  photo?.close();
+  photo = bmp;
+  framePhoto();
+  clearManual();
+  mode = 'photo';
+  regions = [];
+  if (frozen) toggleFreeze();
+  lastFaceAt = performance.now();
+  $('toCamera').hidden = false;
+  $('overlay').hidden = true;
+  if (preset?.marks) applyPreset(preset);
+}
+
+// Frame the face and use the example's stored points instead of auto-detection.
+function applyPreset(preset) {
+  const [a, b, m] = preset.marks.map(([x, y]) => ({ x, y }));
+  const eyes = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const size = Math.min(s0(), Math.max(Math.hypot(b.x - a.x, b.y - a.y) * 4.4, Math.hypot(m.x - eyes.x, m.y - eyes.y) * 3.6));
+  crop = fitCrop((eyes.x + m.x) / 2, (eyes.y + m.y) / 2, size);
+  manual = presetRegions(
+    [a, b, m].map(p => ({ x: (p.x - crop.x) / crop.s * S, y: (p.y - crop.y) / crop.s * S })), preset.mouth);
+}
+const s0 = () => Math.max(photo.width, photo.height);
+
+async function useSample(sample) {
+  if (!landmarker) return;
+  try {
+    const blob = await (await fetch('./samples/' + sample.file)).blob();
+    await usePhoto(blob, sample);
+    setAngle(180, false);            // start upside down so the reveal works
+  } catch (err) {
+    console.error(err);
+    notice = 'Could not load that example.';
+    setTimeout(() => notice = '', 4000);
+  }
+}
+
+for (const sample of SAMPLES) {
+  const b = document.createElement('button');
+  const img = document.createElement('img');
+  img.src = './samples/' + sample.file;
+  img.alt = '';
+  b.append(img, sample.label);
+  b.onclick = () => useSample(sample);
+  $('examples').append(b);
+}
+
+async function useCamera() {
+  if (!cameraOn && !(await openCamera())) return;
+  mode = 'camera';
+  clearManual();
+  lastFaceAt = performance.now();
+  $('toCamera').hidden = true;
+  $('overlay').hidden = true;
+}
+
+const pickFile = () => $('file').click();
+$('pick').onclick = pickFile;
+$('pick2').onclick = pickFile;
+$('toCamera').onclick = useCamera;
+$('file').onchange = e => { usePhoto(e.target.files[0]); e.target.value = ''; };
+
+// Photos can also be dropped onto the page or pasted from the clipboard.
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dropping'); });
+addEventListener('dragleave', () => document.body.classList.remove('dropping'));
+addEventListener('drop', e => {
+  e.preventDefault();
+  document.body.classList.remove('dropping');
+  usePhoto([...e.dataTransfer.files].find(f => f.type.startsWith('image/')));
+});
+addEventListener('paste', e => {
+  const item = [...e.clipboardData.items].find(i => i.type.startsWith('image/'));
+  if (item) usePhoto(item.getAsFile());
+});
+
+$('flip').onclick = toggleFlip;
+$('freeze').onclick = toggleFreeze;
+$('labels').onclick = toggleLabels;
+$('angle').oninput = e => setAngle(+e.target.value, false);
+
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === 'Space') { e.preventDefault(); toggleFlip(); }
+  else if (e.key === 'f' || e.key === 'F') toggleFreeze();
+  else if (e.key === 'l' || e.key === 'L') toggleLabels();
+  else if (e.key === 'p' || e.key === 'P') pickFile();
+});
+// Space on a focused button would fire twice (key handler + click).
+document.querySelectorAll('button').forEach(b => b.addEventListener('keyup', e => {
+  if (e.code === 'Space') e.preventDefault();
+}));
+
+/* ---------- startup ---------- */
+
+function fail(title, text) {
+  $('overlay').hidden = false;
+  $('ovTitle').textContent = title;
+  $('ovText').textContent = text;
+  $('retry').hidden = false;
+  $('pick2').hidden = !landmarker;
+}
+
+async function loadTracker() {
+  const files = await FilesetResolver.forVisionTasks('./vendor/wasm');
+  const make = delegate => FaceLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: './vendor/face_landmarker.task', delegate },
+    runningMode: 'VIDEO',
+    numFaces: 4,
+  });
+  try { return await make('GPU'); } catch { return await make('CPU'); }
+}
+
+async function openCamera() {
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false,
+    });
+    await video.play();
+    cameraOn = true;
+    return true;
+  } catch (err) {
+    console.error(err);
+    fail('No camera access',
+      'Allow the camera for this page in your browser (and in macOS System Settings → Privacy → Camera), then try again. Or carry on with a photo.');
+    return false;
+  }
+}
+
+let looping = false;
+async function start() {
+  $('retry').hidden = true;
+  $('pick2').hidden = true;
+  $('ovTitle').textContent = 'Loading face tracker…';
+  $('ovText').textContent = 'Allow camera access when your browser asks. Nothing leaves this computer.';
+  try {
+    landmarker ??= await loadTracker();
+  } catch (err) {
+    console.error(err);
+    return fail('Could not load the face tracker',
+      'Open this page through the start script (http://localhost), not by double-clicking index.html.');
+  }
+  if (!looping) { looping = true; requestAnimationFrame(tick); }
+  if (await openCamera() && mode === 'camera') {
+    $('overlay').hidden = true;
+    lastFaceAt = performance.now();
+  }
+}
+
+window.demoState = () => ({ mode, faces: regions.length, manual: !!manual, crop });   // for testing
+$('retry').onclick = start;
+setAngle(180, false);
+start();
+</script>
+</body>
+</html>
